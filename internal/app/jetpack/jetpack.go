@@ -255,42 +255,50 @@ func transcode(address uint16, stop uint16) {
 		totalOpcodes[ins] = true
 		switch ins {
 		case ADC:
+			checkCarry(carryInverted)
 			value := nextByte()
 			fmt.Printf("ldi %s, 0x%02x                 ; ADC #$%02x\n", REGT, value, value)
 			fmt.Printf("        adc %s, %s\n", REGA, REGT)
 			carryInverted = false
 		case ADC_A:
+			checkCarry(carryInverted)
 			addr := nextWord()
 			fmt.Printf("lds %s, ram+0x%04x           ; ADC $%04x\n", REGT, addr-ramStart, addr)
 			fmt.Printf("        adc %s, %s\n", REGA, REGT)
 			accessMap[addr] = true
 			carryInverted = false
 		case ADC_AX:
+			checkCarry(carryInverted)
 			loadIndexed(REGT, REGX, "ADC", "X")
 			fmt.Printf("        adc %s, %s\n", REGA, REGT)
 			carryInverted = false
 		case ADC_AY:
+			checkCarry(carryInverted)
 			loadIndexed(REGT, REGY, "ADC", "Y")
 			fmt.Printf("        adc %s, %s\n", REGA, REGT)
 			carryInverted = false
 		case ADC_IX:
+			checkCarry(carryInverted)
 			loadZeroIndirectX(REGT, "ADC")
 			fmt.Printf("        adc %s, %s\n", REGA, REGT)
 			carryInverted = false
 		case ADC_IY:
+			checkCarry(carryInverted)
 			loadZeroIndirectY(REGT, "ADC")
 			fmt.Printf("        adc %s, %s\n", REGA, REGT)
 			carryInverted = false
 		case ADC_Z:
+			checkCarry(carryInverted)
 			addr := nextByte()
 			fmt.Printf("lds %s, zero+0x%02x             ; ADC ($%02x)\n", REGT, addr, addr)
 			fmt.Printf("        adc %s, %s\n", REGA, REGT)
 			accessMap[addr] = true
 			carryInverted = false
 		case ADC_ZX:
+			checkCarry(carryInverted)
 			loadZeroIndexed(REGT, REGX, "ADC", "X")
 			fmt.Printf("        adc %s, %s\n", REGA, REGT)
-			checkTest(REGA)
+			carryInverted = false
 		case AND:
 			immediate("andi", REGA, "AND")
 		case AND_A:
@@ -314,23 +322,29 @@ func transcode(address uint16, stop uint16) {
 			addr := nextByte()
 			fmt.Printf("lds %s, zero+0x%02x             ; AND ($%02x)\n", REGT, addr, addr)
 			fmt.Printf("        and %s, %s\n", REGA, REGT)
+			accessMap[addr] = true
 		case AND_ZX:
 			loadZeroIndexed(REGT, REGX, "AND", "X")
 			fmt.Printf("        and %s, %s\n", REGA, REGT)
-			checkTest(REGA)
 		case ASL:
 			fmt.Printf("lsl %s                       ; ASL\n", REGA)
+			carryInverted = false
 		case ASL_A:
 			absoluteUpdate("lsl", "ASL")
+			carryInverted = false
 		case ASL_AX:
 			loadIndexed(REGT, REGX, "ASL", "X")
 			fmt.Printf("        lsl %s\n", REGT)
 			fmt.Printf("        st X, %s\n", REGT)
+			carryInverted = false
 		case ASL_Z:
 			zeroPageUpdate("lsl", "ASL")
+			carryInverted = false
 		case ASL_ZX:
 			loadZeroIndexed(REGT, REGX, "ASL", "X")
-			fmt.Printf("        lsl %s, %s\n", REGA, REGT)
+			fmt.Printf("        lsl %s\n", REGT)
+			fmt.Printf("        st X, %s\n", REGT)
+			carryInverted = false
 		case BCC:
 			if carryInverted {
 				branch("brcs", "BCC")
@@ -351,9 +365,11 @@ func transcode(address uint16, stop uint16) {
 			if ins == BIT_A {
 				addr := nextWord()
 				fmt.Printf("lds %s, ram+0x%04x           ; BIT $%04x\n", REGT, addr-ramStart, addr)
+				accessMap[addr] = true
 			} else {
 				addr := nextByte()
 				fmt.Printf("lds %s, zero+0x%02x           ; BIT ($%02x)\n", REGT, addr, addr)
+				accessMap[addr] = true
 			}
 			fmt.Printf("        mov %s, %s\n", REGU, REGT)
 			fmt.Printf("        and %s, %s\n", REGU, REGA) // A and M -> Z
@@ -374,8 +390,13 @@ func transcode(address uint16, stop uint16) {
 		case BVS:
 			branch("brvs", "BVS")
 		case CLC:
-			fmt.Printf("clc                           ; CLC\n")
-			carryInverted = false
+			if nextCarryUseIsSBC() { // 6502 carry clear = borrow = AVR carry set
+				fmt.Printf("sec                           ; CLC (inverted for SBC)\n")
+				carryInverted = true
+			} else {
+				fmt.Printf("clc                           ; CLC\n")
+				carryInverted = false
+			}
 		case CLV:
 			fmt.Printf("clv                           ; CLV\n")
 		case CMP:
@@ -398,11 +419,11 @@ func transcode(address uint16, stop uint16) {
 		case CMP_IX:
 			loadZeroIndirectX(REGT, "CMP")
 			fmt.Printf("        cp %s, %s\n", REGA, REGT)
-			carryInverted = false
+			carryInverted = true
 		case CMP_IY:
 			loadZeroIndirectY(REGT, "CMP")
 			fmt.Printf("        cp %s, %s\n", REGA, REGT)
-			carryInverted = false
+			carryInverted = true
 		case CMP_Z:
 			addr := nextByte()
 			fmt.Printf("lds %s, zero+0x%02x             ; CMP ($%02x)\n", REGT, addr, addr)
@@ -498,6 +519,7 @@ func transcode(address uint16, stop uint16) {
 			addr := nextByte()
 			fmt.Printf("lds %s, zero+0x%02x             ; EOR ($%02x)\n", REGT, addr, addr)
 			fmt.Printf("        eor %s, %s\n", REGA, REGT)
+			accessMap[addr] = true
 		case EOR_ZX:
 			loadZeroIndexed(REGT, REGX, "EOR", "X")
 			fmt.Printf("        eor %s, %s\n", REGA, REGT)
@@ -569,6 +591,7 @@ func transcode(address uint16, stop uint16) {
 			accessMap[addr] = true
 		case LDX_ZY:
 			loadZeroIndexed(REGX, REGY, "LDX", "Y")
+			checkTest(REGX)
 		case LDY:
 			immediate("ldi", REGY, "LDY")
 			checkTest(REGY)
@@ -587,19 +610,26 @@ func transcode(address uint16, stop uint16) {
 			accessMap[addr] = true
 		case LDY_ZX:
 			loadZeroIndexed(REGY, REGX, "LDY", "X")
+			checkTest(REGY)
 		case LSR:
 			fmt.Printf("lsr %s                       ; LSR\n", REGA)
+			carryInverted = false
 		case LSR_A:
 			absoluteUpdate("lsr", "LSR")
+			carryInverted = false
 		case LSR_AX:
 			loadIndexed(REGT, REGX, "LSR", "X")
-			fmt.Printf("        lsr %s, %s\n", REGA, REGT)
+			fmt.Printf("        lsr %s\n", REGT)
+			fmt.Printf("        st X, %s\n", REGT)
+			carryInverted = false
 		case LSR_Z:
 			zeroPageUpdate("lsr", "LSR")
+			carryInverted = false
 		case LSR_ZX:
 			loadZeroIndexed(REGT, REGX, "LSR", "X")
 			fmt.Printf("        lsr %s\n", REGT)
 			fmt.Printf("        st X, %s\n", REGT)
+			carryInverted = false
 		case NOP, BRK, SEI, CLI:
 			// 6502 NOPs were either for padding or timing, neither of which apply here
 			fmt.Printf("                              ; %s\n", opcode.ins)
@@ -627,6 +657,7 @@ func transcode(address uint16, stop uint16) {
 			addr := nextByte()
 			fmt.Printf("lds %s, zero+0x%02x             ; ORA ($%02x)\n", REGT, addr, addr)
 			fmt.Printf("        or %s, %s\n", REGA, REGT)
+			accessMap[addr] = true
 		case ORA_ZX:
 			loadZeroIndexed(REGT, REGX, "ORA", "X")
 			fmt.Printf("        or %s, %s\n", REGA, REGT)
@@ -634,6 +665,10 @@ func transcode(address uint16, stop uint16) {
 			fmt.Printf("push %s                      ; PHA\n", REGA)
 		case PHP:
 			fmt.Printf("in %s, 0x3f                  ; PHP\n", REGS)
+			if carryInverted { // push the 6502 sense of carry so PLP doesn't depend on what ran in between
+				fmt.Printf("        ldi %s, 0x01\n", REGU)
+				fmt.Printf("        eor %s, %s\n", REGS, REGU)
+			}
 			fmt.Printf("        push %s\n", REGS)
 		case PLA:
 			fmt.Printf("pop %s                       ; PLA\n", REGA)
@@ -641,72 +676,110 @@ func transcode(address uint16, stop uint16) {
 		case PLP:
 			fmt.Printf("pop %s                       ; PLP\n", REGS)
 			fmt.Printf("        out 0x3f, %s\n", REGS)
+			carryInverted = false
 		case ROL:
+			checkCarry(carryInverted)
 			fmt.Printf("rol %s                       ; ROL\n", REGA)
+			carryInverted = false
 		case ROL_A:
+			checkCarry(carryInverted)
 			absoluteUpdate("rol", "ROL")
+			carryInverted = false
 		case ROL_AX:
+			checkCarry(carryInverted)
 			loadIndexed(REGT, REGX, "ROL", "X")
 			fmt.Printf("        rol %s\n", REGT)
 			fmt.Printf("        st X, %s\n", REGT)
+			carryInverted = false
 		case ROL_Z:
+			checkCarry(carryInverted)
 			zeroPageUpdate("rol", "ROL")
+			carryInverted = false
 		case ROL_ZX:
+			checkCarry(carryInverted)
 			loadZeroIndexed(REGT, REGX, "ROL", "X")
 			fmt.Printf("        rol %s\n", REGT)
 			fmt.Printf("        st X, %s\n", REGT)
+			carryInverted = false
 		case ROR:
+			checkCarry(carryInverted)
 			fmt.Printf("ror %s                       ; ROR\n", REGA)
+			carryInverted = false
 		case ROR_A:
+			checkCarry(carryInverted)
 			absoluteUpdate("ror", "ROR")
+			carryInverted = false
 		case ROR_AX:
+			checkCarry(carryInverted)
 			loadIndexed(REGT, REGX, "ROR", "X")
 			fmt.Printf("        ror %s\n", REGT)
 			fmt.Printf("        st X, %s\n", REGT)
+			carryInverted = false
 		case ROR_Z:
+			checkCarry(carryInverted)
 			zeroPageUpdate("ror", "ROR")
+			carryInverted = false
 		case ROR_ZX:
+			checkCarry(carryInverted)
 			loadZeroIndexed(REGT, REGX, "ROR", "X")
 			fmt.Printf("        ror %s\n", REGT)
 			fmt.Printf("        st X, %s\n", REGT)
+			carryInverted = false
 		case RTI, RTS:
 			fmt.Printf("ret                           ; %s\n", opcode.ins)
 		case SBC:
+			checkCarry(!carryInverted) // AVR sbc borrows on carry set, so it needs the inverted carry
 			value := nextByte()
-			fmt.Printf("sbci %s, 0x%02x                ; SBC #$%02x\n", REGA, value, value)
+			fmt.Printf("sez                           ; SBC #$%02x\n", value) // see subtractWithBorrow()
+			fmt.Printf("        sbci %s, 0x%02x\n", REGA, value)
 			carryInverted = true
 		case SBC_A:
+			checkCarry(!carryInverted)
 			addr := nextWord()
 			fmt.Printf("lds %s, ram+0x%04x           ; SBC $%04x\n", REGT, addr-ramStart, addr)
-			fmt.Printf("        sbc %s, %s\n", REGA, REGT)
+			subtractWithBorrow()
 			accessMap[addr] = true
 			carryInverted = true
 		case SBC_AX:
+			checkCarry(!carryInverted)
 			loadIndexed(REGT, REGX, "SBC", "X")
-			fmt.Printf("        sbc %s, %s\n", REGA, REGT)
+			subtractWithBorrow()
 			carryInverted = true
 		case SBC_AY:
+			checkCarry(!carryInverted)
 			loadIndexed(REGT, REGY, "SBC", "Y")
-			fmt.Printf("        sbc %s, %s\n", REGA, REGT)
+			subtractWithBorrow()
 			carryInverted = true
 		case SBC_IX:
+			checkCarry(!carryInverted)
 			loadZeroIndirectX(REGT, "SBC")
-			fmt.Printf("        sbc %s, %s\n", REGA, REGT)
+			subtractWithBorrow()
 			carryInverted = true
 		case SBC_IY:
+			checkCarry(!carryInverted)
 			loadZeroIndirectY(REGT, "SBC")
-			fmt.Printf("        sbc %s, %s\n", REGA, REGT)
+			subtractWithBorrow()
 			carryInverted = true
 		case SBC_Z:
+			checkCarry(!carryInverted)
 			addr := nextByte()
 			fmt.Printf("lds %s, zero+0x%02x             ; SBC ($%02x)\n", REGT, addr, addr)
-			fmt.Printf("        sbc %s, %s\n", REGA, REGT)
+			subtractWithBorrow()
+			accessMap[addr] = true
+			carryInverted = true
 		case SBC_ZX:
+			checkCarry(!carryInverted)
 			loadZeroIndexed(REGT, REGX, "SBC", "X")
-			fmt.Printf("        sbc %s, %s\n", REGA, REGT)
+			subtractWithBorrow()
+			carryInverted = true
 		case SEC:
-			fmt.Printf("sec                           ; SEC\n")
-			carryInverted = false
+			if nextCarryUseIsSBC() { // 6502 carry set = no borrow = AVR carry clear
+				fmt.Printf("clc                           ; SEC (inverted for SBC)\n")
+				carryInverted = true
+			} else {
+				fmt.Printf("sec                           ; SEC\n")
+				carryInverted = false
+			}
 		case STA_A:
 			if byteAt(pc+1) == 0xd4 {
 				addr := nextWord()
@@ -798,6 +871,40 @@ func checkTest(reg string) {
 	}
 }
 
+// flip the AVR carry when it's the wrong way round for an instruction which consumes it.
+// ADC, ROL and ROR want the 6502 sense. AVR sbc wants it inverted (borrow).
+// call before anything else is printed for the instruction, it leaves the next line indented.
+func checkCarry(flip bool) {
+	if flip {
+		fmt.Printf("sbc %s, %s                  ; flip carry\n", REGU, REGU) // REGU = 0 - C
+		fmt.Printf("        cpi %s, 0x01\n        ", REGU)                   // C = !C
+	}
+}
+
+// AVR sbc only ever clears Z (so it can chain multi-byte compares). set it first to get a 6502 Z.
+func subtractWithBorrow() {
+	fmt.Printf("        sez\n")
+	fmt.Printf("        sbc %s, %s\n", REGA, REGT)
+}
+
+// SEC and CLC are usually setting up the borrow for an SBC. look ahead to see if that's the case,
+// stopping at anything else which uses or changes the carry, or at a branch, jump or label.
+func nextCarryUseIsSBC() bool {
+	addr := pc
+	for codeMap[addr] && !jumpPoints[addr] {
+		opcode := getOpcode(byteAt(addr), addr)
+		if opcode.ins == "SBC" {
+			return true
+		}
+		if opcode.flags&FLAG_C != 0 || opcode.mode == "relative" ||
+			opcode.ins == "JMP" || opcode.ins == "JSR" || opcode.ins == "RTS" || opcode.ins == "PHP" {
+			return false
+		}
+		addr += uint16(opcode.bytes)
+	}
+	return false
+}
+
 func branch(branchIns string, ins string) {
 	addr := flattenJumpAddress(nextByteRelativeAddress())
 	// branching too far may require a longer range jmp.
@@ -813,8 +920,15 @@ func branch(branchIns string, ins string) {
 
 func indexed(indexReg string, ins string, insIndex string) {
 	addr := nextWord()
-	fmt.Printf("ldi r26,lo8(ram+0x%04x)       ; %s $%04x,%s\n", addr-ramStart, ins, addr, insIndex)
-	fmt.Printf("        ldi r27,hi8(ram+0x%04x)\n", addr-ramStart)
+	base := fmt.Sprintf("ram+0x%04x", addr-ramStart)
+	if addr < 0x100 { // eg. LDA $0080,Y as most instructions have no zero page,Y mode
+		base = fmt.Sprintf("zero+0x%02x", addr)
+		for index := int(addr); index < 0x100; index++ {
+			accessMap[index] = true
+		}
+	}
+	fmt.Printf("ldi r26,lo8(%s)       ; %s $%04x,%s\n", base, ins, addr, insIndex)
+	fmt.Printf("        ldi r27,hi8(%s)\n", base)
 	fmt.Printf("        in %s, 0x3f\n", REGS)
 	fmt.Printf("        add r26,%s\n", indexReg)
 	fmt.Printf("        adc r27,%s\n", REGZ)
@@ -844,13 +958,17 @@ func storeIndexed(reg string, indexReg string, ins string, insIndex string) {
 
 func zeroIndexed(indexReg string, ins string, insIndex string) {
 	addr := nextByte()
-	fmt.Printf("ldi r26,lo8(zero+0x%02x)        ; %s $%02x,%s\n", addr, ins, addr, insIndex)
-	fmt.Printf("        ldi r27,hi8(zero+0x%02x)\n", addr)
+	fmt.Printf("ldi r26,0x%02x                  ; %s $%02x,%s\n", addr, ins, addr, insIndex)
+	fmt.Printf("        mov r27,%s\n", REGZ)
 	fmt.Printf("        in %s, 0x3f\n", REGS)
-	fmt.Printf("        add r26,%s\n", indexReg)
-	fmt.Printf("        adc r27,%s\n", REGZ)
+	fmt.Printf("        add r26,%s\n", indexReg)  // add index with zero page wrap
+	fmt.Printf("        subi r26,lo8(-(zero))\n") // add zero page offset
+	fmt.Printf("        sbci r27,hi8(-(zero))\n")
 	fmt.Printf("        out 0x3f, %s\n", REGS)
-	accessMap[addr] = true
+	// indexed in zero page, so we might need the whole page
+	for index := int(addr); index < 0x100; index++ {
+		accessMap[index] = true
+	}
 }
 
 func storeZeroIndexed(reg string, indexReg string, ins string, insIndex string) {
@@ -865,14 +983,15 @@ func loadZeroIndexed(reg string, indexReg string, ins string, insIndex string) {
 
 func zeroIndirectX(ins string) {
 	addr := nextByte()
-	fmt.Printf("ldi r28,0x%02x                  ; %s ($%02x,X)\n", addr, ins, addr)
-	fmt.Printf("        mov r29,%s\n", REGZ)
+	// Z (r30:r31) rather than Y (r28:r29), which avr-gcc expects called functions to preserve (frame pointer)
+	fmt.Printf("ldi r30,0x%02x                  ; %s ($%02x,X)\n", addr, ins, addr)
+	fmt.Printf("        mov r31,%s\n", REGZ)
 	fmt.Printf("        in %s, 0x3f\n", REGS)
-	fmt.Printf("        add r28,%s\n", REGX)      // add X index with zero page wrap
-	fmt.Printf("        subi r28,lo8(-(zero))\n") // add zero page offset
-	fmt.Printf("        sbci r29,hi8(-(zero))\n")
-	fmt.Printf("        ld r26, Y+\n") // get indirect pointer to X
-	fmt.Printf("        ld r27, Y\n")
+	fmt.Printf("        add r30,%s\n", REGX)      // add X index with zero page wrap
+	fmt.Printf("        subi r30,lo8(-(zero))\n") // add zero page offset
+	fmt.Printf("        sbci r31,hi8(-(zero))\n")
+	fmt.Printf("        ld r26, Z+\n") // get indirect pointer to X
+	fmt.Printf("        ld r27, Z\n")
 	fmt.Printf("        subi r26,lo8(-(ram-0x%04x))\n", ramStart) // add ram offset
 	fmt.Printf("        sbci r27,hi8(-(ram-0x%04x))\n", ramStart)
 	fmt.Printf("        out 0x3f, %s\n", REGS)
@@ -964,7 +1083,7 @@ func searchCodeBlocks(start uint16) {
 			searchCodeBlocks(nextWord())
 		case BCS, BCC, BVS, BVC, BPL, BMI, BNE, BEQ:
 			searchCodeBlocks(nextByteRelativeAddress())
-		case RTS:
+		case RTS, RTI:
 			pc = savePc
 			return
 		case JMP_I, TSX, TXS, SED, CLD:

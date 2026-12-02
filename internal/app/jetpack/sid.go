@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"log"
 	"os"
 )
@@ -30,6 +31,11 @@ type SidHeader struct {
 
 func readSidHeader(file *os.File) {
 	binary.Read(file, binary.BigEndian, &sidHeader)
+
+	// version 1 headers ($76 bytes) are shorter than SidHeader, so skip to where the data actually starts
+	if _, err := file.Seek(int64(sidHeader.DataOffset), io.SeekStart); err != nil {
+		log.Fatal(err)
+	}
 
 	if sidHeader.LoadAddress == 0 {
 		// if load address is zero, the load address is found at the start of the data block
@@ -89,9 +95,10 @@ func writeMontyFunctions() {
 	fmt.Printf("        clr %s\n", REGZ)
 	fmt.Printf("        jmp L%04x\n\n", flattenJumpAddress(sidHeader.PlayAddress))
 
-	fmt.Printf("sid_write:\n")               // REGU = address, REGT = value
-	fmt.Printf("        out 0x5,%s\n", REGT) // PORTB 7 segment LED
-	fmt.Printf("        out 0x8,%s\n", REGT) // PORTC = val
+	fmt.Printf("sid_write:\n")                // REGU = address, REGT = value
+	fmt.Printf("        in %s, 0x3f\n", REGS) // andi and ori would clobber the N and Z flags the 6502 code expects kept
+	fmt.Printf("        out 0x5,%s\n", REGT)  // PORTB 7 segment LED
+	fmt.Printf("        out 0x8,%s\n", REGT)  // PORTC = val
 	fmt.Printf("        andi %s, 0x1f\n", REGU)
 	fmt.Printf("        out 0x2,%s\n", REGU) // PORTA = reg | sidSelect; (0 = both)
 	for nop := 0; nop < 16; nop++ {
@@ -102,5 +109,6 @@ func writeMontyFunctions() {
 	for nop := 0; nop < 16; nop++ {
 		fmt.Printf("        nop\n")
 	}
+	fmt.Printf("        out 0x3f, %s\n", REGS)
 	fmt.Printf("        ret\n")
 }

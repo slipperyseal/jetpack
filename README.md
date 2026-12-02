@@ -1,6 +1,6 @@
 # Jetpack
 
-### 6502 to AVR cross assembler
+### 6502 to AVR cross-assembler
 
 SID chip tunes are a block of 6502 code and data which actually run on a Commodore 64 or an emulator.
 Rather than try to squeeze a 6502 emulator on the AVR, Jetpack cross assembles the 6502 code to AVR assembler.
@@ -28,7 +28,12 @@ This assembler is compatible with `avr-gcc`.
 
     go run jetpack.go Monty_on_the_Run.sid >motr.avr.s
 
-See `jetpack.go` for command line options and their defaults.
+Command line options:
+
+    -allowselfmodify  Don't fail if we notice unhandled writes into the code space
+    -printalllabels   Print labels for every instruction, not just jump and branch points
+    -writesidbinary   Write the sid binary which can be read by 6502 tools
+    -writememorymap   Draw the memory map as a png which can be looked at with your eyeballs
 
 For Jetpack to successfully convert a SID will depend on how the SID code works.
 Self-modifying code is the main issue. 6502 code might replace its own instructions in memory or
